@@ -1,0 +1,679 @@
+﻿
+===== frontend\src\components\Approvals.jsx =====
+
+import { useMemo, useState } from 'react';
+import { api } from '../api.js';
+import { useAuth } from '../auth.jsx';
+import { useApprovalText, timeAgo, timeUntil } from '../approvalText.js';
+import { CustomerLink } from './CustomerCard.jsx';
+import './approvals.css';
+
+// Turns an approval (with the preview the API attaches) into what the card shows.
+function describe(a) {
+  const p = a.preview;
+  if (p?.kind === 'email') return { kind: p.emailKind, customerId: p.customerId, name: p.toName, email: p.to, vip: p.tier === 'vip' };
+  if (p?.kind === 'discount') return { kind: 'discount', customerId: p.customerId, name: p.customerName, email: p.email, vip: p.tier === 'vip' };
+  return { kind: 'other', name: a.payload?.description ?? a.actionType, email: '', vip: false };
+}
+
+function Item({ approval, canDecide, disabled, onDecide, defaultOpen }) {
+  const { s, lang } = useApprovalText();
+  const [open, setOpen] = useState(defaultOpen);
+  const d = describe(approval);
+  const p = approval.preview;
+  const hasBody = p?.kind === 'email' || p?.kind === 'discount';
+
+  return (
+    <li className="ap-item">
+      <div className="ap-item__head">
+        <div className="ap-item__who">
+          <span className={`ap-kind ap-kind--${d.kind}`}>{s(`ap.kind.${d.kind}`)}</span>
+          <CustomerLink id={d.customerId}>{d.name}</CustomerLink>
+          {d.vip && <span className="ap-vip">{s('ap.vip')}</span>}
+          {d.email && (
+            <span className="ap-email" dir="ltr">
+              {d.email}
+            </span>
+          )}
+        </div>
+
+        <div className="ap-item__side">
+          <span className="ap-age">{timeAgo(approval.createdAt, lang)}</span>
+          {approval.expired ? (
+            <span className="ap-expiry ap-expiry--over" title={s('ap.expiredHint')}>
+              {s('ap.expired')}
+            </span>
+          ) : (
+            approval.expiresAt &&
+            new Date(approval.expiresAt).getTime() - Date.now() < 3 * 3600 * 1000 && (
+              <span className="ap-expiry">{s('ap.expiresIn', { when: timeUntil(approval.expiresAt, lang) })}</span>
+            )
+          )}
+          {hasBody && (
+            <button type="button" className="ap-link" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+              {open ? s('ap.hideMessage') : s('ap.showMessage')}
+            </button>
+          )}
+          {canDecide && (
+            <>
+              <button type="button" className="ap-btn" disabled={disabled} onClick={() => onDecide(approval, 'reject')}>
+                {s('ap.reject')}
+              </button>
+              <button
+                type="button"
+                className="ap-btn ap-btn--primary"
+                disabled={disabled || approval.expired}
+                onClick={() => onDecide(approval, 'approve')}
+              >
+                {s('ap.approve')}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {open && p?.kind === 'email' && (
+        <div className="ap-body">
+          <dl>
+            <dt>{s('ap.to')}</dt>
+            <dd dir="ltr">
+              {p.toName} &lt;{p.to}&gt;
+            </dd>
+            <dt>{s('ap.subject')}</dt>
+            <dd dir="ltr">{p.subject}</dd>
+            {p.orderRef && (
+              <>
+                <dt>{s('ap.order')}</dt>
+                <dd dir="ltr">#{p.orderRef}</dd>
+              </>
+            )}
+          </dl>
+          <pre className="ap-message" dir="ltr">
+            {p.body}
+          </pre>
+        </div>
+      )}
+
+      {open && p?.kind === 'discount' && (
+        <div className="ap-body">
+          <dl>
+            <dt>{s('ap.kind.discount')}</dt>
+            <dd>
+              {s('ap.discountFor', { percent: p.percent })} {p.customerName}
+            </dd>
+            <dt>{s('ap.to')}</dt>
+            <dd dir="ltr">{p.email}</dd>
+            <dt>{s('ap.reason')}</dt>
+            <dd dir="ltr">{p.reason}</dd>
+          </dl>
+        </div>
+      )}
+    </li>
+  );
+}
+
+export default function Approvals({ approvals, onDecided, notify }) {
+  const { s } = useApprovalText();
+  const { canDecide } = useAuth();
+  const [hidden, setHidden] = useState(() => new Set());
+  const [busy, setBusy] = useState(null); // { runId, done, n }
+
+  // One card per agent run, so a reviewer can decide a whole batch at once.
+  const groups = useMemo(() => {
+    const byRun = new Map();
+    for (const a of approvals) {
+      if (hidden.has(a.id)) continue;
+      if (!byRun.has(a.runId)) byRun.set(a.runId, { runId: a.runId, prompt: a.runPrompt, items: [] });
+      byRun.get(a.runId).items.push(a);
+    }
+    return [...byRun.values()];
+  }, [approvals, hidden]);
+
+  // Decisions run one after another: the run resumes only when its last approval is decided.
+  async function decideMany(runId, items, decision) {
+    setBusy({ runId, done: 0, n: items.length });
+    try {
+      for (let i = 0; i < items.length; i += 1) {
+        await api.decide(items[i].id, decision);
+        setHidden((prev) => new Set(prev).add(items[i].id));
+        setBusy({ runId, done: i + 1, n: items.length });
+      }
+    } catch (err) {
+      const key = `ap.err.${err.code}`;
+      const localized = s(key);
+      notify(localized === key ? err.message : localized);
+    } finally {
+      setBusy(null);
+      await onDecided();
+    }
+  }
+
+  function approveAll(group) {
+    const approvable = group.items.filter((a) => !a.expired);
+    if (approvable.length === 0) return;
+    if (approvable.length > 1 && !window.confirm(s('ap.confirmAll', { n: approvable.length }))) return;
+    decideMany(group.runId, approvable, 'approve');
+  }
+
+  return (
+    <section id="approvals" className="ap">
+      <div className="container">
+        <div className="section__head">
+          <h2>{s('ap.title')}</h2>
+          <p>{s('ap.subtitle')}</p>
+        </div>
+
+        {!canDecide && <p className="ap-note">{s('ap.readonlyHint')}</p>}
+
+        {groups.length === 0 ? (
+          <div className="empty">{s('ap.empty')}</div>
+        ) : (
+          groups.map((group) => {
+            const working = busy?.runId === group.runId;
+            return (
+              <article className="ap-group" key={group.runId}>
+                <div className="ap-group__head">
+                  <div className="ap-group__cmd">
+                    <span className="ap-group__label">{s('ap.command')}</span>
+                    <span className="ap-group__prompt" dir="auto">
+                      {group.prompt}
+                    </span>
+                  </div>
+                  {canDecide && group.items.length > 1 && (
+                    <div className="ap-group__actions">
+                      <button
+                        type="button"
+                        className="ap-btn"
+                        disabled={Boolean(busy)}
+                        onClick={() => decideMany(group.runId, group.items, 'reject')}
+                      >
+                        {s('ap.rejectAll')}
+                      </button>
+                      <button
+                        type="button"
+                        className="ap-btn ap-btn--primary"
+                        disabled={Boolean(busy) || group.items.every((a) => a.expired)}
+                        onClick={() => approveAll(group)}
+                      >
+                        {working ? s('ap.working', { done: busy.done, n: busy.n }) : s('ap.approveAll', { n: group.items.filter((a) => !a.expired).length })}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <ul className="ap-list">
+                  {group.items.map((a) => (
+                    <Item
+                      key={a.id}
+                      approval={a}
+                      canDecide={canDecide}
+                      disabled={Boolean(busy)}
+                      defaultOpen={group.items.length <= 2}
+                      onDecide={(item, decision) => decideMany(group.runId, [item], decision)}
+                    />
+                  ))}
+                </ul>
+              </article>
+            );
+          })
+        )}
+      </div>
+    </section>
+  );
+}
+
+===== frontend\src\api.js =====
+
+const TOKEN_KEY = 'wa-token';
+
+let token = null;
+try {
+  token = localStorage.getItem(TOKEN_KEY);
+} catch {
+  /* storage unavailable */
+}
+let onUnauthorized = () => {};
+
+export function setToken(value) {
+  token = value;
+  try {
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+export const getToken = () => token;
+export function setUnauthorizedHandler(fn) {
+  onUnauthorized = fn;
+}
+
+async function request(path, options = {}) {
+  let res;
+  try {
+    res = await fetch(`/api${path}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...options.headers,
+      },
+    });
+  } catch {
+    throw new Error('NETWORK');
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 401 && token && path !== '/auth/login') onUnauthorized();
+    if (!body) throw new Error('NETWORK');
+    // The error code lets the UI show a message in the user's language.
+    throw Object.assign(new Error(body?.error?.message || `HTTP ${res.status}`), { code: body?.error?.code });
+  }
+  return body;
+}
+
+export const api = {
+  login: (email, password) =>
+    request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  me: () => request('/auth/me'),
+  customer: (id) => request(`/customers/${id}/overview`),
+  demo: () => request('/auth/demo', { method: 'POST', body: '{}' }),
+  overview: () => request('/stats/overview'),
+  runs: () => request('/agent/runs?limit=10'),
+  trace: (id) => request(`/agent/runs/${id}/trace`),
+  createRun: (prompt) => request('/agent/runs', { method: 'POST', body: JSON.stringify({ prompt }) }),
+  approvals: () => request('/approvals?status=pending&limit=50'),
+  decide: (id, decision) => request(`/approvals/${id}/${decision}`, { method: 'POST', body: '{}' }),
+  audit: () => request('/audit?limit=50'),
+  analytics: () => request('/analytics'),
+};
+
+===== frontend\src\i18n.jsx =====
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { translations } from  './translations.js';
+
+const LangContext = createContext(null);
+const STORAGE_KEY = 'wa-lang';
+
+function initialLang() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === 'en' || saved === 'ar') return saved;
+  } catch {
+    // storage unavailable: fall back to English
+  }
+  return 'en';
+}
+
+export function LangProvider({ children }) {
+  const [lang, setLangState] = useState(initialLang);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    try {
+      localStorage.setItem(STORAGE_KEY, lang);
+    } catch {
+      // ignore
+    }
+  }, [lang]);
+
+  const setLang = useCallback(
+    (next) => {
+      if (next === lang) return;
+      const root = document.documentElement;
+      root.classList.add('is-switching');
+      setLangState(next);
+      setTimeout(() => root.classList.remove('is-switching'), 500);
+    },
+    [lang],
+  );
+
+  const t = useCallback(
+    (key, vars) => {
+      let text = translations[lang][key] ?? translations.en[key] ?? key;
+      if (vars) {
+        for (const [name, value] of Object.entries(vars)) {
+          text = text.replaceAll(`{${name}}`, String(value));
+        }
+      }
+      return text;
+    },
+    [lang],
+  );
+
+  const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
+  return <LangContext.Provider value={value}>{children}</LangContext.Provider>;
+}
+
+export const useLang = () => useContext(LangContext);
+
+===== frontend\src\authText.js =====
+
+import { useLang } from './i18n.jsx';
+import { authStrings } from './authStrings.js';
+
+export function useAuthText() {
+  const { lang } = useLang();
+  const s = (key) => authStrings[lang]?.[key] ?? authStrings.en[key] ?? key;
+  return { s, lang };
+}
+
+===== backend\src\routes\approvals.routes.js =====
+
+import { Router } from 'express';
+import { z } from 'zod';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { paginationSchema } from '../utils/pagination.js';
+import { logger } from '../utils/logger.js';
+import { requireRole } from '../middleware/auth.js';
+import { continueRun } from '../agent/agent.js';
+import { listApprovals, decideApproval } from '../services/approvals.service.js';
+
+const router = Router();
+
+const idParam = z.object({ id: z.string().uuid() });
+const listQuery = paginationSchema.extend({
+  status: z.enum(['pending', 'approved', 'rejected']).optional(),
+  runId: z.string().uuid().optional(),
+});
+
+const canDecide = requireRole('admin', 'reviewer');
+
+router.get(
+  '/',
+  asyncHandler(async (req, res) => {
+    res.json(await listApprovals(listQuery.parse(req.query)));
+  }),
+);
+
+async function decide(req, res, decision) {
+  const { id } = idParam.parse(req.params);
+  const result = await decideApproval(id, decision, req.user.email, req.user);
+
+  if (result.resumeRunId) {
+    continueRun(result.resumeRunId).catch((err) =>
+      logger.error({ err, runId: result.resumeRunId }, 'Resumed run crashed'),
+    );
+  }
+  res.json({ data: { ...result, resumed: Boolean(result.resumeRunId) } });
+}
+
+router.post('/:id/approve', canDecide, asyncHandler((req, res) => decide(req, res, 'approved')));
+router.post('/:id/reject', canDecide, asyncHandler((req, res) => decide(req, res, 'rejected')));
+
+export default router;
+
+===== backend\src\services\approvals.service.js =====
+
+import { query, withTransaction } from '../db/pool.js';
+import { AppError } from '../utils/AppError.js';
+import { logger } from '../utils/logger.js';
+import { getTool } from '../tools/registry.js';
+import { offsetOf, buildPage } from '../utils/pagination.js';
+import { recordAudit } from './audit.service.js';
+import { loadLimits, approvalExpiry, isExpired } from '../guardrails/policy.js';
+
+const limits = loadLimits();
+
+const elapsedMs = (start) => Math.round(performance.now() - start);
+
+/**
+ * Adds a human-readable "preview" to each approval so the reviewer sees exactly what
+ * will happen (the full email, or who receives which discount) before deciding.
+ */
+async function attachPreviews(rows) {
+  const emailIds = rows
+    .filter((r) => r.actionType === 'send_email')
+    .map((r) => r.payload?.input?.emailId)
+    .filter(Boolean);
+  const customerIds = rows
+    .filter((r) => r.actionType === 'issue_discount')
+    .map((r) => r.payload?.input?.customerId)
+    .filter(Boolean);
+
+  const [emails, customers] = await Promise.all([
+    emailIds.length
+      ? query(
+          `SELECT e.id, e.to_email, e.subject, e.body, e.order_id, e.customer_id, c.name, c.tier
+             FROM email_outbox e JOIN customers c ON c.id = e.customer_id
+            WHERE e.id = ANY($1::uuid[])`,
+          [emailIds],
+        )
+      : { rows: [] },
+    customerIds.length
+      ? query(`SELECT id, name, email, tier FROM customers WHERE id = ANY($1::uuid[])`, [customerIds])
+      : { rows: [] },
+  ]);
+
+  const emailById = new Map(emails.rows.map((e) => [e.id, e]));
+  const customerById = new Map(customers.rows.map((c) => [c.id, c]));
+
+  return rows.map((r) => {
+    let preview = null;
+    if (r.actionType === 'send_email') {
+      const e = emailById.get(r.payload?.input?.emailId);
+      if (e) {
+        preview = {
+          kind: 'email',
+          emailKind: e.subject.startsWith('Payment reminder') ? 'reminder' : 'apology',
+          to: e.to_email,
+          toName: e.name,
+          customerId: e.customer_id,
+          tier: e.tier,
+          subject: e.subject,
+          body: e.body,
+          orderRef: e.order_id ? String(e.order_id).slice(0, 8) : null,
+        };
+      }
+    } else if (r.actionType === 'issue_discount') {
+      const c = customerById.get(r.payload?.input?.customerId);
+      if (c) {
+        preview = {
+          kind: 'discount',
+          customerName: c.name,
+          customerId: c.id,
+          email: c.email,
+          tier: c.tier,
+          percent: r.payload.input.percent,
+          reason: r.payload.input.reason,
+        };
+      }
+    }
+    const expiresAt = approvalExpiry(r.createdAt, limits.approvalTtlHours);
+    return {
+      ...r,
+      preview,
+      expiresAt: expiresAt.toISOString(),
+      expired: r.status === 'pending' && Date.now() > expiresAt.getTime(),
+    };
+  });
+}
+
+export async function listApprovals({ page, limit, status, runId }) {
+  const where = [];
+  const params = [];
+  if (status) {
+    params.push(status);
+    where.push(`a.status = $${params.length}`);
+  }
+  if (runId) {
+    params.push(runId);
+    where.push(`a.run_id = $${params.length}`);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+  const [count, data] = await Promise.all([
+    query(`SELECT count(*)::int AS total FROM approvals a ${whereSql}`, params),
+    query(
+      `SELECT a.id, a.run_id AS "runId", a.action_type AS "actionType", a.payload, a.status,
+              a.decided_by AS "decidedBy", a.decided_at AS "decidedAt", a.created_at AS "createdAt",
+              r.prompt AS "runPrompt"
+         FROM approvals a JOIN agent_runs r ON r.id = a.run_id
+         ${whereSql}
+        ORDER BY a.created_at DESC
+        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, offsetOf({ page, limit })],
+    ),
+  ]);
+  const rows = await attachPreviews(data.rows);
+  return buildPage(rows, count.rows[0].total, { page, limit });
+}
+
+/**
+ * Approves or rejects one pending approval.
+ * - approved: runs the real tool action and updates the trace step
+ * - rejected: nothing runs, the step is marked "rejected"
+ * The decision is written to the audit log in the same transaction.
+ * When no approvals remain for the run, the paused conversation is completed
+ * and the run is set back to "running". The caller then calls continueRun(resumeRunId).
+ */
+export async function decideApproval(approvalId, decision, decidedBy, actor = null) {
+  return withTransaction(async (client) => {
+    const found = await client.query(
+      `SELECT id, run_id, step_id, action_type, payload, status, created_at
+         FROM approvals WHERE id = $1 FOR UPDATE`,
+      [approvalId],
+    );
+    if (found.rows.length === 0) throw new AppError('Approval not found', 404, 'APPROVAL_NOT_FOUND');
+
+    const approval = found.rows[0];
+    if (approval.status !== 'pending') {
+      throw new AppError(`This approval was already ${approval.status}`, 409, 'ALREADY_DECIDED');
+    }
+    // Old requests may describe a situation that has changed. They can be rejected, never approved.
+    if (decision === 'approved' && isExpired(approval.created_at, limits.approvalTtlHours)) {
+      throw new AppError(
+        `This approval expired after ${limits.approvalTtlHours} hours. Reject it and run the agent again.`,
+        410,
+        'APPROVAL_EXPIRED',
+      );
+    }
+
+    if (decision === 'approved') {
+      const tool = getTool(approval.action_type);
+      const started = performance.now();
+      let output = null;
+      let error = null;
+      try {
+        if (!tool) throw new Error(`Unknown tool: ${approval.action_type}`);
+        output = await tool.execute(approval.payload.input, { runId: approval.run_id });
+      } catch (err) {
+        error = err.message;
+        logger.warn({ tool: approval.action_type, err: err.message }, 'Approved action failed');
+      }
+      await client.query(
+        `UPDATE agent_steps
+            SET status = $2, output = $3, error = $4,
+                duration_ms = COALESCE(duration_ms, 0) + $5
+          WHERE id = $1`,
+        [
+          approval.step_id,
+          error ? 'error' : 'success',
+          output === null ? null : JSON.stringify(output),
+          error,
+          elapsedMs(started),
+        ],
+      );
+    } else {
+      await client.query(`UPDATE agent_steps SET status = 'rejected' WHERE id = $1`, [approval.step_id]);
+    }
+
+    await client.query(
+      `UPDATE approvals SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1`,
+      [approvalId, decision, decidedBy],
+    );
+
+    await recordAudit(client, {
+      user: actor,
+      action: `approval.${decision}`,
+      entityType: 'approval',
+      entityId: approvalId,
+      details: { runId: approval.run_id, actionType: approval.action_type },
+    });
+
+    const run = await client.query(
+      'SELECT status, messages, pending_turn FROM agent_runs WHERE id = $1 FOR UPDATE',
+      [approval.run_id],
+    );
+    const remaining = await client.query(
+      `SELECT count(*)::int AS n FROM approvals WHERE run_id = $1 AND status = 'pending'`,
+      [approval.run_id],
+    );
+
+    const base = { approvalId, runId: approval.run_id, decision, remaining: remaining.rows[0].n };
+    const pending = run.rows[0].pending_turn;
+
+    if (base.remaining > 0) return { ...base, resumeRunId: null };
+
+    // The agent is still creating this turn's approvals; it will pause the run itself.
+    if (run.rows[0].status === 'running' && !pending) return { ...base, resumeRunId: null };
+
+    if (!pending) {
+      // Nothing to resume (e.g. a run created outside the agent loop): close it.
+      await client.query(
+        `UPDATE agent_runs
+            SET status = 'completed',
+                summary = COALESCE(summary, 'Closed: all approvals decided.'),
+                finished_at = now()
+          WHERE id = $1`,
+        [approval.run_id],
+      );
+      return { ...base, resumeRunId: null };
+    }
+
+    // Every approval of this run is decided: complete the paused turn.
+    const results = [];
+    for (const p of pending) {
+      if (!p.approvalId) {
+        results.push({
+          type: 'tool_result',
+          tool_use_id: p.toolUseId,
+          content: p.content,
+          ...(p.isError ? { is_error: true } : {}),
+        });
+        continue;
+      }
+      const s = await client.query(
+        `SELECT s.status, s.output, s.error
+           FROM approvals a JOIN agent_steps s ON s.id = a.step_id
+          WHERE a.id = $1`,
+        [p.approvalId],
+      );
+      const step = s.rows[0];
+      if (step.status === 'success') {
+        results.push({ type: 'tool_result', tool_use_id: p.toolUseId, content: JSON.stringify(step.output) });
+      } else if (step.status === 'rejected') {
+        results.push({
+          type: 'tool_result',
+          tool_use_id: p.toolUseId,
+          content: JSON.stringify({
+            error: 'Rejected by a human reviewer. This action was NOT performed. Do not retry it.',
+          }),
+          is_error: true,
+        });
+      } else {
+        results.push({
+          type: 'tool_result',
+          tool_use_id: p.toolUseId,
+          content: JSON.stringify({ error: step.error }),
+          is_error: true,
+        });
+      }
+    }
+
+    const messages = run.rows[0].messages;
+    messages.push({ role: 'user', content: results });
+    await client.query(
+      `UPDATE agent_runs SET messages = $2, pending_turn = NULL, status = 'running' WHERE id = $1`,
+      [approval.run_id, JSON.stringify(messages)],
+    );
+
+    return { ...base, resumeRunId: approval.run_id };
+  });
+}
+
+===== backend\src\services\overview.service.js =====
+
+(not found)

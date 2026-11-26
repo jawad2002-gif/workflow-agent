@@ -1,0 +1,62 @@
+const TOKEN_KEY = 'wa-token';
+
+let token = null;
+try {
+  token = localStorage.getItem(TOKEN_KEY);
+} catch {
+  /* storage unavailable */
+}
+let onUnauthorized = () => {};
+
+export function setToken(value) {
+  token = value;
+  try {
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+export const getToken = () => token;
+export function setUnauthorizedHandler(fn) {
+  onUnauthorized = fn;
+}
+
+async function request(path, options = {}) {
+  let res;
+  try {
+    res = await fetch(`/api${path}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...options.headers,
+      },
+    });
+  } catch {
+    throw new Error('NETWORK');
+  }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 401 && token && path !== '/auth/login') onUnauthorized();
+    if (!body) throw new Error('NETWORK');
+    // The error code lets the UI show a message in the user's language.
+    throw Object.assign(new Error(body?.error?.message || `HTTP ${res.status}`), { code: body?.error?.code });
+  }
+  return body;
+}
+
+export const api = {
+  login: (email, password) =>
+    request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  me: () => request('/auth/me'),
+  demo: () => request('/auth/demo', { method: 'POST', body: '{}' }),
+  overview: () => request('/stats/overview'),
+  runs: () => request('/agent/runs?limit=10'),
+  trace: (id) => request(`/agent/runs/${id}/trace`),
+  createRun: (prompt) => request('/agent/runs', { method: 'POST', body: JSON.stringify({ prompt }) }),
+  approvals: () => request('/approvals?status=pending&limit=50'),
+  decide: (id, decision) => request(`/approvals/${id}/${decision}`, { method: 'POST', body: '{}' }),
+  audit: () => request('/audit?limit=50'),
+  analytics: () => request('/analytics'),
+};

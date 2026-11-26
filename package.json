@@ -1,0 +1,15 @@
+{
+  "name": "workflow-agent",
+  "private": true,
+  "scripts": {
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose stop db",
+    "db:reset": "docker compose down -v && npm run db:up && npm --prefix backend run db:migrate && npm --prefix backend run db:seed",
+    "dev:api": "npm run db:up && npm --prefix backend run db:migrate && npm --prefix backend run db:seed && npm --prefix backend run dev",
+    "dev:web": "npm --prefix frontend run dev",
+    "dev": "concurrently -k -n api,web -c green,cyan \"npm run dev:api\" \"npm run dev:web\""
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
+  }
+}

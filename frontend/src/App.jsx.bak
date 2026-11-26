@@ -1,0 +1,94 @@
+import { useCallback, useRef, useState } from 'react';
+import { api } from './api.js';
+import { useFetch } from './hooks.js';
+import { useLang } from './i18n.jsx';
+import { AuthProvider, useAuth } from './auth.jsx';
+import Header from './components/Header.jsx';
+import Hero from './components/Hero.jsx';
+import HowItWorks from './components/HowItWorks.jsx';
+import Stats from './components/Stats.jsx';
+import Approvals from './components/Approvals.jsx';
+import Runs from './components/Runs.jsx';
+import Analytics from './components/Analytics.jsx';
+import Audit from './components/Audit.jsx';
+import Login from './components/Login.jsx';
+import { ScrollProgress, Toast } from './components/ui.jsx';
+
+function Dashboard() {
+  const { t } = useLang();
+  const { isAdmin } = useAuth();
+  const overview = useFetch(() => api.overview(), [], 4000);
+  const approvals = useFetch(() => api.approvals(), [], 3000);
+  const runs = useFetch(() => api.runs(), [], 3000);
+
+  const [selectedId, setSelectedId] = useState(null);
+  const [toast, setToast] = useState('');
+  const timer = useRef(0);
+
+  const notify = useCallback(
+    (message) => {
+      setToast(message === 'NETWORK' ? t('common.errorApi') : message);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setToast(''), 4500);
+    },
+    [t],
+  );
+
+  const runList = runs.data?.data ?? [];
+  const activeId = selectedId ?? runList[0]?.id ?? null;
+  const pendingTotal = approvals.data?.pagination?.total ?? 0;
+  const apiDown = overview.error && !overview.data;
+
+  const reloadAll = useCallback(
+    () => Promise.all([overview.reload(), approvals.reload(), runs.reload()]),
+    [overview.reload, approvals.reload, runs.reload],
+  );
+
+  function handleRunCreated(id) {
+    setSelectedId(id);
+    reloadAll();
+    document.getElementById('runs')?.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  return (
+    <>
+      <ScrollProgress />
+      <Header pending={pendingTotal} />
+
+      {apiDown && (
+        <div className="banner" role="alert">
+          {t('common.errorApi')}
+        </div>
+      )}
+
+      <main>
+        <Hero onRunCreated={handleRunCreated} notify={notify} />
+        <HowItWorks />
+        <Stats overview={overview.data?.data} />
+        <Approvals approvals={approvals.data?.data ?? []} total={pendingTotal} onDecided={reloadAll} notify={notify} />
+        <Analytics />
+        <Runs runs={runList} activeId={activeId} onSelect={setSelectedId} />
+        {isAdmin && <Audit />}
+      </main>
+
+      <footer className="footer">
+        <div className="container">{t('footer')}</div>
+      </footer>
+
+      <Toast message={toast} />
+    </>
+  );
+}
+
+function Gate() {
+  const { user } = useAuth();
+  return user ? <Dashboard /> : <Login />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Gate />
+    </AuthProvider>
+  );
+}

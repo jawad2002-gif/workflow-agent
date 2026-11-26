@@ -1,0 +1,35 @@
+/* "How it works" strip, control box and the guest-demo button. */
+.hw { padding: 36px 0 12px; }
+.hw-head { display: inline-block; max-inline-size: 100%; margin-block-end: 16px; padding: 14px 20px; border-radius: 16px;
+  background: rgba(11, 13, 18, 0.72); backdrop-filter: blur(8px); border: 1px solid var(--border, #252b3a); }
+.hw-head h2 { margin: 0 0 4px; font-size: 26px; }
+.hw-head p { margin: 0; color: var(--muted, #98a0b5); }
+
+.hw-steps { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.hw-step { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 18px;
+  border-radius: 16px; border: 1px solid var(--border, #252b3a);
+  background: rgba(14, 17, 24, 0.84); backdrop-filter: blur(10px); }
+.hw-step strong { font-size: 17px; }
+.hw-step span:not(.hw-step__n) { font-size: 14px; line-height: 1.55; color: var(--muted, #98a0b5); }
+.hw-step__n { position: absolute; inset-block-start: 14px; inset-inline-end: 16px; font-size: 13px; font-weight: 700;
+  color: var(--accent, #34d3a4); opacity: 0.8; }
+.hw-icon { color: var(--accent, #34d3a4); margin-block-end: 4px; }
+
+.hw-control { padding: 18px 20px; border-radius: 16px; border: 1px solid var(--accent, #34d3a4);
+  background: rgba(14, 17, 24, 0.84); backdrop-filter: blur(10px); }
+.hw-control h3 { margin: 0 0 12px; font-size: 18px; }
+.hw-control ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.hw-control li { display: flex; flex-direction: column; gap: 4px; }
+.hw-control li span { font-size: 14px; line-height: 1.55; color: var(--muted, #98a0b5); }
+
+/* Login page */
+.login__guest { inline-size: 100%; min-block-size: 46px; margin-block-start: 10px; border-radius: 12px; cursor: pointer;
+  font: inherit; font-weight: 700; color: var(--accent, #34d3a4); background: transparent;
+  border: 1.5px solid var(--accent, #34d3a4); }
+.login__guest:hover:not(:disabled) { background: rgba(52, 211, 164, 0.12); }
+.login__guest:disabled { opacity: 0.6; cursor: wait; }
+.login__hint { margin: 8px 0 0; font-size: 13px; text-align: center; color: var(--muted, #98a0b5); }
+.login__mock { margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5;
+  background: rgba(245, 185, 74, 0.1); border: 1px solid rgba(245, 185, 74, 0.4); color: #f5d28a; }
