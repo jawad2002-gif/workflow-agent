@@ -15,7 +15,9 @@ export async function enforceGuardrails(runId, toolName, input) {
             count(*) FILTER (WHERE tool_name = 'send_email'
                                AND status IN ('pending_approval', 'success'))::int AS send_email,
             count(*) FILTER (WHERE tool_name = 'issue_discount'
-                               AND status IN ('pending_approval', 'success'))::int AS issue_discount
+                               AND status IN ('pending_approval', 'success'))::int AS issue_discount,
+            count(*) FILTER (WHERE tool_name = 'send_to_system'
+                               AND status IN ('pending_approval', 'success'))::int AS send_to_system
        FROM agent_steps WHERE run_id = $1`,
     [runId],
   );

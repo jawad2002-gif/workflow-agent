@@ -13,7 +13,8 @@
     "agent:smoke": "node src/scripts/agent-smoke.js",
     "my-script": "node src/scripts/file.js",
     "approvals:smoke": "node src/scripts/approvals-smoke.js",
-    "test": "node --test",
+    "test": "node --test --test-concurrency=1",
+    "eval": "node src/scripts/eval.js",
     "db:seed:users": "node src/db/seed-users.js"
   },
   "engines": {

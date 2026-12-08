@@ -21,6 +21,14 @@ export function errorHandler(err, req, res, _next) {
     });
   }
 
+  // Problems with the request itself (too large, malformed JSON) are the sender's mistake, not a server error.
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ error: { code: 'TOO_LARGE', message: 'The upload is too large' } });
+  }
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: { code: 'BAD_JSON', message: 'The request body is not valid JSON' } });
+  }
+
   logger.error({ err, path: req.originalUrl }, 'Unhandled error');
 
   return res.status(500).json({

@@ -1,0 +1,11 @@
+/* Operations page (builds on the Knowledge page styles) */
+.op-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.op-card { padding: 14px; display: grid; gap: 8px; align-content: start; }
+.op-card h3 { margin: 0; }
+.op-scroll { overflow-x: auto; }
+.op-num { width: 90px; font: inherit; font-size: 13.5px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.op-path { width: 130px; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.op-done { text-decoration: line-through; opacity: 0.6; }
+.op-result { overflow-wrap: anywhere; max-width: 60ch; }
+
+.op-h3 { margin: 22px 0 6px; font-size: 16px; }

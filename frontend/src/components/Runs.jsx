@@ -4,6 +4,7 @@ import { useFetch } from '../hooks.js';
 import { fmtMs, nf, pretty, timeAgo } from '../format.js';
 import { useLang } from '../i18n.jsx';
 import { Reveal, StatusPill } from './ui.jsx';
+import AgentRun, { AgentBadge } from './dashboard/AgentRun.jsx';
 
 function RunList({ runs, activeId, onSelect }) {
   const { t, lang } = useLang();
@@ -52,7 +53,7 @@ function TracePanel({ runId }) {
     );
   }
 
-  const { run, totals, steps } = trace;
+  const { run, totals, steps, events = [] } = trace;
   const maxMs = Math.max(1, ...steps.map((s) => s.durationMs ?? 0));
 
   return (
@@ -86,6 +87,8 @@ function TracePanel({ runId }) {
         </div>
       )}
 
+      <AgentRun run={run} events={events} />
+
       {steps.length === 0 ? (
         <p className="muted">{t('trace.noSteps')}</p>
       ) : (
@@ -101,7 +104,7 @@ function TracePanel({ runId }) {
                   onClick={() => setOpen(open === s.id ? null : s.id)}
                 >
                   <span className="step__idx">{s.stepIndex}</span>
-                  <span className="step__tool">{s.toolName}</span>
+                  <span className="step__tool">{s.toolName} <AgentBadge agent={s.agent} /></span>
                   <StatusPill status={s.status} />
                   <span className="step__ms">{fmtMs(s.durationMs, t)}</span>
                   <span className="step__bar">

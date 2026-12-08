@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { ROLE_PERMS } from './rolePerms.js';
 import { api, getToken, setToken, setUnauthorizedHandler } from './api.js';
 
 const USER_KEY = 'wa-user';
@@ -54,7 +55,8 @@ export function AuthProvider({ children }) {
       loginAsGuest,
       logout,
       isAdmin: user?.role === 'admin',
-      canDecide: user?.role === 'admin' || user?.role === 'reviewer',
+      can: (p) => (user?.permissions ?? ROLE_PERMS[user?.role] ?? []).includes(p),
+      canDecide: (user?.permissions ?? ROLE_PERMS[user?.role] ?? []).includes('approval.decide'),
     }),
     [user, login, loginAsGuest, logout],
   );

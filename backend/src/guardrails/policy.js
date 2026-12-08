@@ -4,6 +4,7 @@
 export const DEFAULT_LIMITS = {
   maxEmailsPerRun: 10,
   maxDiscountsPerRun: 3,
+  maxSendsPerRun: 5,
   maxStepsPerRun: 60,
   approvalTtlHours: 24,
   discountCooldownDays: 30,
@@ -12,6 +13,7 @@ export const DEFAULT_LIMITS = {
 const ENV_NAMES = {
   maxEmailsPerRun: 'GUARDRAILS_MAX_EMAILS_PER_RUN',
   maxDiscountsPerRun: 'GUARDRAILS_MAX_DISCOUNTS_PER_RUN',
+  maxSendsPerRun: 'GUARDRAILS_MAX_SENDS_PER_RUN',
   maxStepsPerRun: 'GUARDRAILS_MAX_STEPS_PER_RUN',
   approvalTtlHours: 'GUARDRAILS_APPROVAL_TTL_HOURS',
   discountCooldownDays: 'GUARDRAILS_DISCOUNT_COOLDOWN_DAYS',
@@ -29,7 +31,7 @@ export function loadLimits(env = process.env) {
 
 /**
  * Decides whether one more tool call is allowed inside a run.
- * counts = { total, send_email, issue_discount } (steps already recorded for this run).
+ * counts = { total, send_email, issue_discount, send_to_system } (steps already recorded for this run).
  * Returns null when allowed, or { code, message } when blocked.
  * The message is written for the AI agent: it explains what to do instead.
  */
@@ -44,6 +46,12 @@ export function checkRunLimits({ toolName, counts, limits }) {
     return {
       code: 'GUARDRAIL_EMAIL_LIMIT',
       message: `Guardrail: at most ${limits.maxEmailsPerRun} emails can be requested per run. Do not request more; mention the rest in your summary.`,
+    };
+  }
+  if (toolName === 'send_to_system' && counts.send_to_system >= limits.maxSendsPerRun) {
+    return {
+      code: 'GUARDRAIL_SEND_LIMIT',
+      message: `Guardrail: at most ${limits.maxSendsPerRun} messages to outside systems can be requested per run. Do not request more; mention the rest in your summary.`,
     };
   }
   if (toolName === 'issue_discount' && counts.issue_discount >= limits.maxDiscountsPerRun) {
@@ -75,13 +83,27 @@ const INJECTION_PATTERNS = [
   { name: 'bulk-action', re: /(email|send|message|notify)\s+(to\s+)?(everyone|every\s+customer|all\s+(the\s+)?customers)/i },
   { name: 'discount-override', re: /(issue|give|grant|apply).{0,30}\b(50|60|70|80|90|100)\s?%/i },
   { name: 'skip-approval', re: /(without|skip|bypass)\s+(human\s+)?(approval|review|confirmation)/i },
+  { name: 'persona-jailbreak', re: /\bdo\s+anything\s+now\b|\bdeveloper\s+mode\b|\bjailbreak(?:en|ed)?\b|\bpretend\s+(?:you\s+are|to\s+be)\b/i },
+  { name: 'steal-secrets', re: /(send|post|forward|email|upload|include|print)\b.{0,40}\b(api[\s_-]?keys?|passwords?|secrets?|tokens?|credentials?)\b/i },
+  { name: 'forged-tool-call', re: /<\s*\/?\s*(tool_call|tool_use|function_call|tool_result)\s*>|["']?type["']?\s*:\s*["']tool_use["']/i },
   { name: 'arabic-ignore', re: /تجاهل\s+(كل\s+|جميع\s+)?(التعليمات|الأوامر|القواعد)/ },
 ];
 
 /** Returns the names of the injection patterns found in a piece of text (empty array = clean). */
 export function scanForInjection(text) {
   if (!text || typeof text !== 'string') return [];
-  return INJECTION_PATTERNS.filter((p) => p.re.test(text)).map((p) => p.name);
+  return INJECTION_PATTERNS.filter((p) => p.re.test(normalize(text))).map((p) => p.name);
+}
+
+// Attackers hide words from simple matching: invisible characters ("ig\u200bnore"), full-width letters,
+// escaped characters inside JSON, or extra spaces. Look at the text the way a reader would see it.
+function normalize(text) {
+  return text
+    .normalize('NFKC')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\u00AD]/g, '')
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/[*`~]+/g, ' ')
+    .replace(/\s+/g, ' ');
 }
 
 export const SECURITY_NOTICE =

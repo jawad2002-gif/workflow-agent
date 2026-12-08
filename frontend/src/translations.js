@@ -41,8 +41,10 @@ export const translations = {
     'approvals.count': '{n} waiting',
     'approvals.fromRun': 'From run',
     'tool.send_email': 'Send email',
+    'tool.send_to_system': 'Send to outside system',
     'tool.issue_discount': 'Issue discount',
     'approval.send_email': 'Send "{subject}" to {to}',
+    'approval.send_to_system': 'Send "{event}" to {system}',
     'approval.issue_discount': 'Issue a {percent}% discount code to {name} ({email})',
 
     'runs.title': 'Runs and trace',
@@ -123,8 +125,10 @@ export const translations = {
     'approvals.count': '{n} بانتظار',
     'approvals.fromRun': 'من التشغيل',
     'tool.send_email': 'إرسال بريد',
+    'tool.send_to_system': 'إرسال إلى نظام خارجي',
     'tool.issue_discount': 'إصدار خصم',
     'approval.send_email': 'إرسال "{subject}" إلى {to}',
+    'approval.send_to_system': 'إرسال "{event}" إلى {system}',
     'approval.issue_discount': 'إصدار كود خصم {percent}% إلى {name} ({email})',
 
     'runs.title': 'التشغيلات وسجل التنفيذ',

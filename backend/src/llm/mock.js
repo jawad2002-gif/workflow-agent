@@ -80,7 +80,21 @@ function extractSearchTerm(prompt) {
     .trim();
 }
 
+// Questions about company rules (knowledge base) and about earlier runs (memory).
+const KNOWLEDGE_WORDS = /\b(?:polic(?:y|ies)|handbook|guidelines?|procedures?|knowledge base|playbook)\b|سياسة|سياسات|دليل|إجراءات/i;
+const MEMORY_WORDS = /\b(?:last time|previously|earlier runs?|past runs?|what did we do|remember|recall)\b|تذكر|سابقا|سابقاً|المرة الماضية/i;
+
+// Stock questions and report/export requests.
+const INVENTORY_WORDS = /\b(?:stock|inventory|low stock|out of stock|reorder)\b|مخزون|المخزون/i;
+const REPORT_WORDS = /\b(?:report|export|csv|excel|spreadsheet)\b|تقرير|تصدير/i;
+const REPORT_KINDS = [['unpaid', /unpaid|not paid|غير مدفوع/i], ['inventory', /stock|inventory|مخزون/i], ['customers', /customers?|عملاء/i], ['tickets', /tickets?|تذاكر/i], ['tasks', /tasks?|مهام/i], ['orders', /orders?|طلبات/i]];
+
+// "Send the event order.escalated to the system crm-demo" (optional: "about order <id>", "for customer Karim")
+const SEND_EVENT = /\bsend\b[^]*?\bevent\s+([a-z][a-z0-9_.]{2,59})\b[^]*?\b(?:to|into)\s+(?:the\s+)?(?:system\s+)?([a-z0-9][a-z0-9_-]{1,39})\s*[.!]?\s*$/i;
+
 function detectIntent(prompt, hasHours) {
+  const sendEvent = prompt.match(SEND_EVENT);
+  if (sendEvent) return { type: 'send_system', event: sendEvent[1].toLowerCase(), system: sendEvent[2].toLowerCase(), orderId: prompt.match(UUID_RE)?.[0] ?? null };
   const strong = hasHours || STRONG_WORKFLOW.test(prompt);
   const uuid = prompt.match(UUID_RE)?.[0] ?? null;
 
@@ -90,6 +104,10 @@ function detectIntent(prompt, hasHours) {
   }
   // Delayed orders: apologies for paid orders, payment reminders for unpaid ones
   if (strong) return { type: 'workflow' };
+  if (KNOWLEDGE_WORDS.test(prompt)) return { type: 'knowledge' };
+  if (MEMORY_WORDS.test(prompt)) return { type: 'memory' };
+  if (REPORT_WORDS.test(prompt)) return { type: 'report', report: (REPORT_KINDS.find(([, re]) => re.test(prompt)) ?? ['orders'])[0] };
+  if (INVENTORY_WORDS.test(prompt)) return { type: 'inventory' };
 
   const term = extractSearchTerm(prompt);
   const hasTerm = term.length >= 2;
@@ -118,11 +136,190 @@ function describeProfile(p) {
     .join(', ');
 }
 
+
+// ---- Planner and Analysis agents (multi-agent runs) -----------------------------------------
+const PLAN_TEXT = {
+  research_workflow: ['Find orders delayed more than {h} hours and check whether each one is paid', 'ابحث عن الطلبات المتأخرة أكثر من {h} ساعة وتحقق من دفع كل طلب'],
+  research_unpaid: ['List the unpaid orders{vip}', 'اعرض الطلبات غير المدفوعة{vip}'],
+  research_customer: ['Find the customer "{term}" and load their orders and payments', 'ابحث عن العميل "{term}" وحمّل طلباته ومدفوعاته'],
+  research_profile: ['Load the customer profile', 'حمّل ملف العميل'],
+  research_payment: ['Check the payment status of the order', 'تحقق من حالة دفع الطلب'],
+  research_unknown: ['Understand the request', 'افهم الطلب'],
+  research_knowledge: ['Search the knowledge base for the answer', 'ابحث في قاعدة المعرفة عن الإجابة'],
+  research_memory: ['Look in long-term memory for earlier runs and notes', 'ابحث في الذاكرة طويلة المدى عن تشغيلات وملاحظات سابقة'],
+  research_inventory: ['Check which products are low or out of stock', 'تحقق من المنتجات المنخفضة أو النافدة من المخزون'],
+  research_report: ['Build the requested report and prepare the download', 'أنشئ التقرير المطلوب وجهّز رابط التنزيل'],
+  analysis_workflow: ['Split paid orders (apology) from unpaid orders (payment reminder)', 'افصل الطلبات المدفوعة (اعتذار) عن غير المدفوعة (تذكير بالدفع)'],
+  analysis_unpaid: ['Pick the oldest unpaid orders to remind', 'اختر أقدم الطلبات غير المدفوعة للتذكير'],
+  analysis_customer: ['Find which orders are not paid', 'حدد الطلبات غير المدفوعة'],
+  exec_workflow: ['Draft apology emails{disc} and payment reminders, then request approval to send', 'جهّز رسائل الاعتذار{disc} وتذكيرات الدفع، ثم اطلب الموافقة على الإرسال'],
+  exec_remind: ['Draft payment reminders and request approval to send them', 'جهّز تذكيرات الدفع واطلب الموافقة على إرسالها'],
+  review: ['Check the result against what was really done', 'تحقق من النتيجة مقارنة بما تم فعلًا'],
+};
+
+function planFor(prompt) {
+  const isArabic = /[؀-ۿ]/.test(prompt);
+  const hoursMatch = prompt.match(/(\d+)\s*(?:hours?|hrs?|ساعة|ساعات)/i);
+  const hours = hoursMatch ? Number(hoursMatch[1]) : 48;
+  const intent = detectIntent(prompt, Boolean(hoursMatch));
+  const T = (key, vars = {}) => {
+    let t = PLAN_TEXT[key][isArabic ? 1 : 0];
+    for (const [k, v] of Object.entries(vars)) t = t.replaceAll(`{${k}}`, v);
+    return t;
+  };
+  const steps = [];
+  let requiresExecution = false;
+  if (intent.type === 'workflow') {
+    const disc = /discount|خصم|%/i.test(prompt) ? (isArabic ? ' مع خصم لعملاء VIP' : ' with a VIP discount') : '';
+    steps.push({ agent: 'research', task: T('research_workflow', { h: hours }) });
+    steps.push({ agent: 'analysis', task: T('analysis_workflow') });
+    steps.push({ agent: 'execution', task: T('exec_workflow', { disc }) });
+    requiresExecution = true;
+  } else if (intent.type === 'unpaid_overview') {
+    steps.push({ agent: 'research', task: T('research_unpaid', { vip: intent.vip ? ' (VIP)' : '' }) });
+    if (intent.remind) {
+      steps.push({ agent: 'analysis', task: T('analysis_unpaid') });
+      steps.push({ agent: 'execution', task: T('exec_remind') });
+      requiresExecution = true;
+    }
+  } else if (intent.type === 'customer_status' || intent.type === 'customer') {
+    steps.push({ agent: 'research', task: T('research_customer', { term: intent.term ?? '' }) });
+    if (intent.type === 'customer_status' && intent.remind) {
+      steps.push({ agent: 'analysis', task: T('analysis_customer') });
+      steps.push({ agent: 'execution', task: T('exec_remind') });
+      requiresExecution = true;
+    }
+  } else if (intent.type === 'knowledge') {
+    steps.push({ agent: 'research', task: T('research_knowledge') });
+  } else if (intent.type === 'memory') {
+    steps.push({ agent: 'research', task: T('research_memory') });
+  } else if (intent.type === 'send_system') {
+    steps.push({ agent: 'execution', task: `Send the event ${intent.event} to ${intent.system}` });
+    requiresExecution = true;
+  } else if (intent.type === 'inventory') {
+    steps.push({ agent: 'research', task: T('research_inventory') });
+  } else if (intent.type === 'report') {
+    steps.push({ agent: 'research', task: T('research_report') });
+  } else if (intent.type === 'profile') {
+    steps.push({ agent: 'research', task: T('research_profile') });
+  } else if (intent.type === 'payment') {
+    steps.push({ agent: 'research', task: T('research_payment') });
+  } else {
+    steps.push({ agent: 'research', task: T('research_unknown') });
+  }
+  steps.push({ agent: 'reviewer', task: T('review') });
+  const goal = prompt.length > 160 ? `${prompt.slice(0, 157)}...` : prompt;
+  return { goal, requiresExecution, steps };
+}
+
+function analysisFor(content) {
+  const request = content.match(/Operator request:\n([\s\S]*?)\n\nPlan goal:/)?.[1] ?? '';
+  const isArabic = /[؀-ۿ]/.test(request);
+  const L = (en, ar) => (isArabic ? ar : en);
+  let calls = [];
+  try {
+    calls = JSON.parse(content.split('Research data (JSON):\n')[1] ?? '[]');
+  } catch {
+    calls = [];
+  }
+  const res = (c) => (typeof c.result === 'string' ? parseJson(c.result) : (c.result ?? {}));
+  const of = (name) => calls.filter((c) => c.tool === name);
+  const lines = [];
+
+  const delayed = of('get_delayed_orders')[0];
+  if (delayed) lines.push(L(`${res(delayed).total ?? 0} delayed orders were found.`, `وُجد ${res(delayed).total ?? 0} طلبًا متأخرًا.`));
+
+  const checks = of('check_payment_status').map(res).filter((r) => r.paymentStatus);
+  if (checks.length) {
+    const paid = checks.filter((r) => r.paymentStatus === 'paid').length;
+    const unpaid = checks.filter((r) => REMINDABLE.has(r.paymentStatus)).length;
+    const other = checks.length - paid - unpaid;
+    lines.push(L(`${checks.length} payments checked: ${paid} paid, ${unpaid} not paid${other ? `, ${other} refunded or cancelled` : ''}.`,
+      `فُحصت ${checks.length} دفعات: ${paid} مدفوعة، ${unpaid} غير مدفوعة${other ? `، ${other} مستردة أو ملغاة` : ''}.`));
+    if (paid) lines.push(L('Paid delayed orders should get an apology email.', 'الطلبات المدفوعة المتأخرة تستحق رسالة اعتذار.'));
+    if (unpaid) lines.push(L('Unpaid orders should get a payment reminder, not an apology.', 'الطلبات غير المدفوعة تحتاج تذكيرًا بالدفع، لا اعتذارًا.'));
+    if (other) lines.push(L('Refunded or cancelled orders need no email.', 'الطلبات المستردة أو الملغاة لا تحتاج أي رسالة.'));
+  }
+
+  const unpaidList = of('get_unpaid_orders')[0];
+  if (unpaidList) {
+    const r = res(unpaidList);
+    lines.push(L(`${r.total ?? 0} unpaid orders from ${r.customerCount ?? 0} customers, ${Number(r.totalAmount ?? 0).toFixed(2)} in total.`,
+      `${r.total ?? 0} طلبًا غير مدفوع من ${r.customerCount ?? 0} عميلًا، بإجمالي ${Number(r.totalAmount ?? 0).toFixed(2)}.`));
+    if ((r.total ?? 0) > MAX_REMINDER_BATCH) lines.push(L(`Only the ${MAX_REMINDER_BATCH} oldest will be reminded in this run.`, `سيتم تذكير أقدم ${MAX_REMINDER_BATCH} فقط في هذه التشغيلة.`));
+  }
+
+  const found = of('find_customers')[0];
+  if (found) {
+    const n = res(found).customers?.length ?? 0;
+    lines.push(L(`${n} matching customer(s) found.`, `وُجد ${n} عميل مطابق.`));
+    if (n > 1) lines.push(L('More than one match: the exact name or email decides who is contacted.', 'أكثر من نتيجة: الاسم أو البريد المطابق تمامًا هو الذي يحدد من يتم التواصل معه.'));
+  }
+  const orders = of('get_customer_orders')[0];
+  if (orders) {
+    const sum = res(orders).summary ?? {};
+    lines.push(L(`The customer has ${sum.total ?? 0} orders: ${sum.paid ?? 0} paid, ${sum.unpaid ?? 0} not paid.`,
+      `لدى العميل ${sum.total ?? 0} طلبات: ${sum.paid ?? 0} مدفوعة، ${sum.unpaid ?? 0} غير مدفوعة.`));
+  }
+
+  const failed = calls.filter((c) => typeof c.result === 'string' && c.result.includes('"error"')).length;
+  if (failed) lines.push(L(`${failed} lookup(s) failed and were left out.`, `فشل ${failed} استعلام وتم استبعاده.`));
+  if (lines.length === 0) lines.push(L('No data needs action.', 'لا توجد بيانات تحتاج إلى إجراء.'));
+  return lines.map((l) => `- ${l}`).join('\n');
+}
+
+
+// Answers a reviewer's question about one pending action, from the context the server sends.
+function followupFor(content) {
+  const q = (content.match(/QUESTION:\s*([\s\S]*?)\n\nCONTEXT/) ?? [])[1] ?? '';
+  let ctx = {};
+  try {
+    ctx = JSON.parse(content.slice(content.indexOf('{', content.indexOf('CONTEXT'))));
+  } catch {
+    /* no context */
+  }
+  const ar = /[؀-ۿ]/.test(q);
+  const L = (en, a) => (ar ? a : en);
+  const f = ctx.facts ?? {};
+  const conf = ctx.confidence ?? {};
+  const out = [];
+  const o = f.order;
+  if (/pa(id|y)|payment|money|owe|دفع|مدفوع|مال/i.test(q) && o) {
+    out.push(L(`The payment record for order ${String(o.id).slice(0, 8)} says "${o.payment ?? 'none'}" (order total ${o.total}).`,
+      `سجل الدفع للطلب ${String(o.id).slice(0, 8)} يقول "${o.payment ?? 'none'}" (قيمة الطلب ${o.total}).`));
+  }
+  if (/late|delay|when|how long|old|متأخر|تأخير|متى|كم/i.test(q) && o) {
+    out.push(L(`The order was placed ${Math.floor((f.hours ?? 0) / 24)} days ago and its status is "${o.status}".`,
+      `تم الطلب منذ ${Math.floor((f.hours ?? 0) / 24)} يوم وحالته "${o.status}".`));
+  }
+  if (/before|again|history|already|previous|سابق|قبل|مرة/i.test(q)) {
+    if (f.sentBefore !== undefined) out.push(L(`Emails of this kind sent to this customer before: ${f.sentBefore}.`, `رسائل من هذا النوع أُرسلت لهذا العميل سابقًا: ${f.sentBefore}.`));
+    if (f.before !== undefined) out.push(L(`Discounts this customer already received: ${f.before}.`, `خصومات حصل عليها هذا العميل سابقًا: ${f.before}.`));
+  }
+  if (/discount|percent|%|خصم/i.test(q) && f.percent !== undefined) {
+    out.push(L(`The request is ${f.percent}% for ${f.name} (${f.tier}); they have ${f.late} delayed order(s).`,
+      `الطلب خصم ${f.percent}% للعميل ${f.name} (${f.tier})، ولديه ${f.late} طلب متأخر.`));
+  }
+  if (/vip|tier|مميز/i.test(q) && f.tier) out.push(L(`Customer tier: ${f.tier}.`, `فئة العميل: ${f.tier}.`));
+  if (/sure|confiden|why|reason|risk|متأكد|ثقة|لماذا|سبب|خطر/i.test(q) || out.length === 0) {
+    const top = (conf.factors ?? []).filter((x) => x.key !== 'base').map((x) => `${x.key} (${x.delta > 0 ? '+' : ''}${x.delta})`).join(', ');
+    out.push(L(`Confidence is ${conf.score}/100, from these checks: ${top}.`, `الثقة ${conf.score}/100، بناءً على هذه الفحوص: ${top}.`));
+  }
+  if (out.length === 1 && !/sure|confiden|why|reason|risk|متأكد|ثقة|لماذا|سبب|خطر/i.test(q) && /Confidence|الثقة/.test(out[0])) {
+    out.unshift(L('The records I have do not answer that directly.', 'السجلات المتوفرة لا تجيب عن هذا مباشرة.'));
+  }
+  out.push(L('The decision is yours.', 'القرار لك.'));
+  return out.join(' ');
+}
+
 export const mockProvider = {
   name: 'mock',
 
-  async createMessage({ messages }) {
+  async createMessage({ system, messages }) {
     const prompt = typeof messages[0]?.content === 'string' ? messages[0].content : '';
+    if (system?.startsWith('ROLE: Planner Agent')) return done(JSON.stringify(planFor(prompt)));
+    if (system?.startsWith('ROLE: Analysis Agent')) return done(analysisFor(prompt));
+    if (system?.startsWith('ROLE: Analysis Follow-up')) return done(followupFor(prompt));
     const isArabic = /[؀-ۿ]/.test(prompt);
     const L = (en, ar) => (isArabic ? ar : en);
 
@@ -146,6 +343,97 @@ export const mockProvider = {
             'أو فحص الطلبات المتأخرة والتحقق من الدفع وتجهيز رسائل الاعتذار والتذكير.',
         ),
       );
+    }
+
+    // ---- Send one event to an outside system: ask for it, then wait for a person ----
+    if (intent.type === 'send_system') {
+      // Nothing to look up: the research agent hands over to the execution agent straight away.
+      if (system?.startsWith('ROLE: Research Agent')) return done(L('Nothing to look up. Handing over to the execution agent.', 'لا شيء للبحث عنه. أسلّم المهمة لوكيل التنفيذ.'));
+      const sent = named('send_to_system');
+      if (sent.length === 0) {
+        return reply([
+          text(L(`Preparing the event "${intent.event}" for ${intent.system}. Sending needs human approval.`, `أجهّز الحدث "${intent.event}" للنظام ${intent.system}. الإرسال يحتاج موافقة بشرية.`)),
+          use('send_to_system', {
+            system: intent.system,
+            event: intent.event,
+            data: { ...(intent.orderId ? { orderId: intent.orderId } : {}), source: 'workflow-agent' },
+            reason: 'Requested by the user',
+          }),
+        ]);
+      }
+      const r = sent[0];
+      if (r.isError) return done(L(`I could not send the event: ${r.error ?? 'the request was refused'}.`, `تعذّر إرسال الحدث: ${r.error ?? 'تم رفض الطلب'}.`));
+      if (r.result?.status === 'pending_approval') return done(L('The request is waiting for a person to approve it.', 'الطلب بانتظار موافقة شخص.'));
+      return done(L(`Sent "${intent.event}" to ${intent.system}.`, `تم إرسال "${intent.event}" إلى ${intent.system}.`));
+    }
+
+    // ---- Company rules: search the knowledge base and answer only from what is found ----
+    if (intent.type === 'knowledge') {
+      const s = named('search_knowledge')[0];
+      if (!s) {
+        return reply([
+          text(L('Searching the knowledge base.', 'أبحث في قاعدة المعرفة.')),
+          use('search_knowledge', { query: prompt.slice(0, 300), limit: 4 }),
+        ]);
+      }
+      const found = s.result?.results ?? [];
+      if (s.isError) return done(L('I could not search the knowledge base.', 'تعذر البحث في قاعدة المعرفة.'));
+      if (found.length === 0) {
+        return done(L('I found nothing in the knowledge base about that, so I will not guess.', 'لم أجد شيئًا عن هذا في قاعدة المعرفة، لذلك لن أخمّن.'));
+      }
+      const top = found.slice(0, 2);
+      const quote = (r) => `"${String(r.text).replace(/\s+/g, ' ').slice(0, 260)}"`;
+      const titles = [...new Set(top.map((r) => r.document))].join('؛ ');
+      return done(
+        L(`From the knowledge base:\n${top.map((r) => `- ${r.document}: ${quote(r)}`).join('\n')}\nSources: ${titles.replaceAll('؛', ';')}.`,
+          `من قاعدة المعرفة:\n${top.map((r) => `- ${r.document}: ${quote(r)}`).join('\n')}\nالمصادر: ${titles}.`),
+      );
+    }
+
+    // ---- Earlier runs and notes: long-term memory ----
+    if (intent.type === 'memory') {
+      const s = named('recall_memory')[0];
+      if (!s) {
+        return reply([
+          text(L('Checking long-term memory.', 'أتحقق من الذاكرة طويلة المدى.')),
+          use('recall_memory', { query: prompt.slice(0, 300), limit: 4 }),
+        ]);
+      }
+      const found = s.result?.memories ?? [];
+      if (s.isError) return done(L('I could not read the memory.', 'تعذرت قراءة الذاكرة.'));
+      if (found.length === 0) return done(L('I have no memory of anything like that.', 'لا أتذكر شيئًا مثل هذا.'));
+      const lines = found.slice(0, 3).map((m) => `- (${m.kind === 'note' ? L('note', 'ملاحظة') : L('earlier run', 'تشغيل سابق')}) ${String(m.text).replace(/\s+/g, ' ').slice(0, 240)}`);
+      return done(`${L('From memory:', 'من الذاكرة:')}\n${lines.join('\n')}`);
+    }
+
+    // ---- Stock levels ----
+    if (intent.type === 'inventory') {
+      const s = named('check_inventory')[0];
+      if (!s) {
+        return reply([
+          text(L('Checking the stock levels.', 'أتحقق من مستويات المخزون.')),
+          use('check_inventory', { search: '', lowOnly: true }),
+        ]);
+      }
+      if (s.isError) return done(L('I could not read the inventory.', 'تعذرت قراءة المخزون.'));
+      const list = s.result?.products ?? [];
+      if (list.length === 0) return done(L('All products are above their reorder level.', 'كل المنتجات فوق حد إعادة الطلب.'));
+      return done(`${L(`${list.length} product(s) need attention:`, `${list.length} منتج يحتاج إلى انتباه:`)}\n${list.map((p) => `- ${p.name} (${p.sku}): ${p.stock} ${L('in stock, reorder at', 'في المخزون، حد إعادة الطلب')} ${p.reorderAt}${p.state === 'out' ? L(' - OUT OF STOCK', ' - نفد من المخزون') : ''}`).join('\n')}`);
+    }
+
+    // ---- Reports and exports ----
+    if (intent.type === 'report') {
+      const s = named('generate_report')[0];
+      if (!s) {
+        return reply([
+          text(L('Building the report.', 'أنشئ التقرير.')),
+          use('generate_report', { report: intent.report }),
+        ]);
+      }
+      if (s.isError) return done(L('I could not build that report.', 'تعذر إنشاء هذا التقرير.'));
+      const r = s.result ?? {};
+      return done(L(`The "${r.title}" report has ${r.rows} row(s). Download: CSV ${r.downloads?.csv} or Excel ${r.downloads?.excel}.`,
+        `يحتوي تقرير "${r.title}" على ${r.rows} صف. التنزيل: CSV ${r.downloads?.csv} أو Excel ${r.downloads?.excel}.`));
     }
 
     // ---- Single order payment check ----

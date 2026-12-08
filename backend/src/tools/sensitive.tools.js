@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { AppError } from '../utils/AppError.js';
 import { logger } from '../utils/logger.js';
+import { sendMail } from '../services/mail.service.js';
 
 const uuid = z.string().uuid();
 
@@ -28,15 +29,23 @@ export const sendEmailTool = {
   },
 
   async execute({ emailId }) {
-    const { rows } = await query(
-      `UPDATE email_outbox SET status = 'sent', sent_at = now()
-        WHERE id = $1 AND status = 'draft'
-        RETURNING id, to_email AS "to", subject, sent_at AS "sentAt"`,
+    const { rows: draft } = await query(
+      "SELECT to_email, subject, body FROM email_outbox WHERE id = $1 AND status = 'draft'",
       [emailId],
     );
+    if (draft.length === 0) throw new AppError('Email is not a pending draft', 409, 'EMAIL_ALREADY_SENT');
+    // Send first. If the provider refuses, the draft stays a draft and the error is shown to the reviewer.
+    // The idempotency key means a retry can never deliver the same email twice.
+    const sent = await sendMail({ to: draft[0].to_email, subject: draft[0].subject, text: draft[0].body, idempotencyKey: `outbox-${emailId}` });
+    const { rows } = await query(
+      `UPDATE email_outbox SET status = 'sent', sent_at = now(), provider = $2, provider_id = $3
+        WHERE id = $1 AND status = 'draft'
+        RETURNING id, to_email AS "to", subject, sent_at AS "sentAt"`,
+      [emailId, sent.provider, sent.id],
+    );
     if (rows.length === 0) throw new AppError('Email is not a pending draft', 409, 'EMAIL_ALREADY_SENT');
-    logger.info({ to: rows[0].to }, 'Email marked as sent (simulated delivery)');
-    return { ...rows[0], delivery: 'simulated' };
+    logger.info({ to: rows[0].to, provider: sent.provider }, 'Email marked as sent');
+    return { ...rows[0], delivery: sent.provider === 'simulated' ? 'simulated' : 'delivered', provider: sent.provider, providerId: sent.id };
   },
 };
 

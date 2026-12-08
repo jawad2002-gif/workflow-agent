@@ -1,6 +1,16 @@
 // Guest demo access: one click, read-only.
-import { test } from 'node:test';
+import { test, before, after } from 'node:test';
+import { holdLowRisk } from './gate.helper.js';
 import assert from 'node:assert/strict';
+
+// These tests check the human approval gate, so low-risk actions must not be approved automatically.
+let restoreGate;
+before(async () => {
+  restoreGate = await holdLowRisk();
+});
+after(async () => {
+  await restoreGate?.();
+});
 
 const BASE = (process.env.API_URL ?? 'http://localhost:4000') + '/api';
 

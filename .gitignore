@@ -1,6 +1,26 @@
+# dependencies and build output
 node_modules/
-.env
-*.log
 dist/
 build/
+coverage/
+
+# secrets - never upload
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# logs and temp files
+*.log
+*.bak
 .DS_Store
+Thumbs.db
+
+# my install helper scripts and notes (not part of the app)
+/*.ps1
+/patch-*.mjs
+/ctx.txt
+/CHANGES-STEP*.txt
+/CHANGES.txt
+/dashboard.html

@@ -1,3 +1,9 @@
+# One command runs everything:    docker compose up --build
+#   web  -> http://localhost:8080   (the app; override with WEB_PORT)
+#   api  -> inside the network only (the web container passes /api to it)
+#   db   -> PostgreSQL, also on 127.0.0.1:5433 for development tools
+# Settings come from a file named .env next to this one (copy .env.example). See README.
+# For development without Docker for the app, "npm run db:up" starts only the database.
 services:
   db:
     image: postgres:16-alpine
@@ -5,10 +11,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: agent
-      POSTGRES_PASSWORD: agent_dev_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agent_dev_password}
       POSTGRES_DB: workflow_agent
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +22,40 @@ services:
       interval: 3s
       timeout: 3s
       retries: 10
+
+  api:
+    build: ./backend
+    container_name: workflow-agent-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://agent:${POSTGRES_PASSWORD:-agent_dev_password}@db:5432/workflow_agent
+      JWT_SECRET: ${JWT_SECRET:-}
+      SECRETS_KEY: ${SECRETS_KEY:-}
+      CORS_ORIGIN: http://localhost:${WEB_PORT:-8080}
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-simulated}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+
+  web:
+    build: ./frontend
+    container_name: workflow-agent-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:80"
 
 volumes:
   pgdata:

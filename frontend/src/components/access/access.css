@@ -1,0 +1,9 @@
+/* Access page */
+.ax h3 { margin: 14px 0 8px; font-size: 15px; }
+.ax h3:first-child { margin-top: 6px; }
+.ax select, .ax-form input { font: inherit; font-size: 13.5px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; }
+.ax-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.ax-form input { flex: 1 1 160px; }
+.ax-pw { width: 130px; font: inherit; font-size: 12.5px; padding: 6px 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.ax-matrix th { white-space: nowrap; font-size: 11.5px; }
+.ax-c { text-align: center; color: var(--accent-ink); font-weight: 700; }

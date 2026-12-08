@@ -1,0 +1,17 @@
+/* Knowledge page */
+.kn h3 { margin: 0 0 8px; font-size: 15px; }
+.kn-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.kn-tabs button { font: inherit; font-size: 13.5px; font-weight: 600; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+.kn-tabs button.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.kn-form { display: grid; gap: 10px; }
+.kn-form input[type='text'], .kn-form input:not([type]), .kn-form textarea, .kn-q, .kn-row select { font: inherit; font-size: 13.5px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; }
+.kn-form textarea { resize: vertical; width: 100%; }
+.kn-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.kn-q { flex: 1 1 260px; }
+.kn-file { cursor: pointer; display: inline-block; }
+.kn-check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.kn-mem { border-top: 1px solid var(--line); padding: 10px 0; }
+.kn-mem__head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.kn-text, .kn-piece { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.5; }
+.kn-piece { padding: 6px 0; }
+.kn-run { background: color-mix(in srgb, #2f8fea 16%, transparent); color: #2f8fea; }

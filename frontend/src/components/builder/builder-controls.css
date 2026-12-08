@@ -1,0 +1,4 @@
+/* Builder controls: the Variables box */
+.bld-vars { display: grid; gap: 6px; }
+.bld-var { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 6px; }
+.bld-var input { min-width: 0; }

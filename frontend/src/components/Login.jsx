@@ -7,6 +7,7 @@ import './demo.css';
 
 const DEMO = [
   { role: 'admin', email: 'admin@example.com', password: 'Admin123!' },
+  { role: 'manager', email: 'manager@example.com', password: 'Manager123!' },
   { role: 'reviewer', email: 'reviewer@example.com', password: 'Reviewer123!' },
   { role: 'viewer', email: 'viewer@example.com', password: 'Viewer123!' },
 ];

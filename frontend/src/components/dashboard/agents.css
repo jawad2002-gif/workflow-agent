@@ -1,0 +1,100 @@
+/* Multi-agent screens. Works inside the new dashboard (.dx) and the legacy dark panels (.dx-legacy). */
+.ag-run { margin: 14px 0 18px; display: grid; gap: 8px; }
+.ag-h { margin: 10px 0 2px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.ag-note { color: var(--muted); font-size: 13px; margin: 10px 0; }
+
+.ag-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap;
+  font-family: 'Inter', 'IBM Plex Sans Arabic', system-ui, sans-serif; letter-spacing: normal; vertical-align: middle;
+  color: var(--ag); background: color-mix(in srgb, var(--ag) 16%, transparent); border: 1px solid color-mix(in srgb, var(--ag) 35%, transparent);
+}
+
+.ag-pipe { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.ag-pipe__item {
+  position: relative; padding: 8px 8px 7px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--ag) 30%, transparent);
+  border-top: 3px solid var(--ag); background: color-mix(in srgb, var(--ag) 7%, transparent); display: grid; gap: 2px; min-width: 0;
+}
+.ag-pipe__name { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-pipe__st { font-size: 11.5px; color: var(--muted); }
+.ag-pipe__item.is-pending, .ag-pipe__item.is-skipped { opacity: 0.55; border-top-style: dashed; }
+.ag-pipe__item.is-active .ag-pipe__st, .ag-pipe__item.is-waiting .ag-pipe__st { color: var(--ag); font-weight: 600; }
+.ag-pipe__item.is-active::after {
+  content: ''; position: absolute; top: 8px; inset-inline-end: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--ag);
+  animation: ag-pulse 1.2s ease-in-out infinite;
+}
+.ag-pipe__item.is-failed { border-color: #e5333f; }
+.ag-pipe__item.is-failed .ag-pipe__st { color: #e5333f; font-weight: 600; }
+@keyframes ag-pulse { 50% { opacity: 0.25; } }
+
+.ag-plan, .ag-timeline ol { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; font-size: 13.5px; }
+.ag-plan li, .ag-timeline li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ag-timeline ol { list-style: none; padding: 6px 0 0; }
+.ag-timeline summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
+.ag-time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; min-width: 64px; }
+
+.ag-findings {
+  white-space: pre-wrap; font-size: 13.5px; line-height: 1.5; padding: 10px 12px; border-radius: 10px;
+  border-inline-start: 3px solid #0fa3a3; background: color-mix(in srgb, #0fa3a3 8%, transparent);
+}
+
+.ag-verdict { text-transform: none; letter-spacing: 0; padding: 2px 9px; border-radius: 999px; font-size: 12px; }
+.ag-verdict--passed { background: color-mix(in srgb, #14a06c 18%, transparent); color: #14a06c; }
+.ag-verdict--needs_attention { background: color-mix(in srgb, #f08a1c 20%, transparent); color: #d07400; }
+.ag-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.ag-checks span { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; color: #fff; margin-inline-end: 4px; }
+.ag-checks .is-ok span { background: #14a06c; }
+.ag-checks .is-bad span { background: #f08a1c; }
+.ag-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 4px 0 0; }
+.ag-facts div { padding: 6px 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
+.ag-facts dt { font-size: 11.5px; color: var(--muted); }
+.ag-facts dd { margin: 0; font-weight: 700; font-size: 16px; }
+
+/* Risk Agent assessment (approval details) */
+.ag-risk { border-radius: 12px; padding: 12px 14px; margin: 12px 0; border: 1px solid; --rk: #14a06c; border-color: color-mix(in srgb, var(--rk) 40%, transparent); background: color-mix(in srgb, var(--rk) 7%, transparent); }
+.ag-risk--medium { --rk: #f08a1c; }
+.ag-risk--high { --rk: #e5333f; }
+.ag-risk--critical { --rk: #b0102a; border-width: 2px; }
+.ag-risk__head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ag-risk__level { color: #fff; background: var(--rk); padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
+.ag-risk__score { margin-inline-start: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ag-meter { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--rk) 18%, transparent); margin: 10px 0 8px; overflow: hidden; }
+.ag-meter i { display: block; height: 100%; background: var(--rk); border-radius: 3px; }
+.ag-risk ul { margin: 0; padding-inline-start: 18px; font-size: 13.5px; display: grid; gap: 3px; }
+
+.dx-risk--critical { background: #b0102a; color: #fff; }
+
+/* AI Agents page */
+.ag-page { display: grid; gap: 18px; }
+.ag-page__head h1 { margin: 0 0 4px; font-size: 24px; }
+.ag-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.ag-card { padding: 16px; border-top: 4px solid var(--ag); display: grid; gap: 10px; align-content: start; }
+.ag-card__top { display: flex; align-items: center; gap: 10px; }
+.ag-card__num { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; background: var(--ag); flex: none; }
+.ag-card__name { font-weight: 700; font-size: 15.5px; }
+.ag-how { margin-inline-start: auto; font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--input); color: var(--muted); white-space: nowrap; }
+.ag-card p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.ag-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.ag-tools code { font-size: 11.5px; padding: 2px 6px; border-radius: 6px; background: var(--input); }
+.ag-stats { display: flex; gap: 18px; padding-top: 10px; border-top: 1px solid var(--line); }
+.ag-stats div { display: grid; }
+.ag-stats dt { font-size: 11.5px; color: var(--muted); }
+.ag-stats dd { margin: 0; font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+.ag-flow { padding: 16px; }
+.ag-flow h2, .ag-riskcard h2 { margin: 0 0 12px; font-size: 16px; }
+.ag-flow ol { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ag-flow li { display: flex; align-items: center; gap: 8px; }
+.ag-flow li + li::before { content: '→'; color: var(--muted); }
+[dir='rtl'] .ag-flow li + li::before { content: '←'; }
+.ag-flow .ag-badge { font-size: 13px; padding: 5px 12px; }
+.ag-riskcard { padding: 16px; }
+.ag-riskbars { display: grid; gap: 8px; }
+.ag-riskbar { display: grid; grid-template-columns: 90px 1fr 70px; gap: 10px; align-items: center; font-size: 13.5px; }
+.ag-riskbar > div { height: 10px; border-radius: 5px; background: var(--input); overflow: hidden; }
+.ag-riskbar i { display: block; height: 100%; border-radius: 5px; }
+
+@media (max-width: 1100px) { .ag-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .ag-grid { grid-template-columns: 1fr; }
+  .ag-pipe { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ag-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

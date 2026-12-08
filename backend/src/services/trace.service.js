@@ -3,7 +3,7 @@ import { AppError } from '../utils/AppError.js';
 
 export async function getRunTrace(runId) {
   const run = await query(
-    `SELECT id, prompt, status, summary, provider,
+    `SELECT id, prompt, status, summary, provider, phase, plan, analysis, review,
             created_at AS "createdAt", finished_at AS "finishedAt"
        FROM agent_runs WHERE id = $1`,
     [runId],
@@ -12,7 +12,7 @@ export async function getRunTrace(runId) {
 
   const { rows: steps } = await query(
     `SELECT s.id, s.step_index AS "stepIndex", s.tool_name AS "toolName",
-            s.input, s.output, s.status, s.duration_ms AS "durationMs", s.error,
+            s.input, s.output, s.status, s.duration_ms AS "durationMs", s.error, s.agent, a.risk,
             s.created_at AS "createdAt",
             ROUND(EXTRACT(EPOCH FROM (s.created_at - r.created_at)) * 1000)::int AS "offsetMs",
             a.id AS "approvalId", a.decided_by AS "decidedBy", a.decided_at AS "decidedAt",
@@ -22,6 +22,13 @@ export async function getRunTrace(runId) {
        LEFT JOIN approvals a ON a.step_id = s.id
       WHERE s.run_id = $1
       ORDER BY s.step_index`,
+    [runId],
+  );
+
+  // What each agent did, in order (Planner, Research, Analysis, Execution, Risk, Reviewer).
+  const { rows: events } = await query(
+    `SELECT id, agent, event, details, created_at AS "createdAt"
+       FROM agent_events WHERE run_id = $1 ORDER BY id`,
     [runId],
   );
 
@@ -49,6 +56,7 @@ export async function getRunTrace(runId) {
       isFinished: Boolean(r.finishedAt),
     },
     steps,
+    events,
   };
 }
 

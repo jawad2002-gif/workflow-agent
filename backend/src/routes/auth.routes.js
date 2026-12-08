@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { login, signToken } from '../services/auth.service.js';
 import { pool } from '../db/pool.js';
 import { requireAuth } from '../middleware/auth.js';
+import { permissionsOf } from '../access/permissions.js';
 
 const router = Router();
 
@@ -45,7 +46,7 @@ router.post('/demo', async (_req, res, next) => {
       });
     }
     const { rows } = await pool.query(
-      'SELECT id, email, name, role FROM users WHERE email = $1 AND role = $2',
+      'SELECT id, email, name, role FROM users WHERE email = $1 AND role = $2 AND active',
       [GUEST_EMAIL, 'viewer'],
     );
     if (rows.length === 0) {
@@ -53,7 +54,7 @@ router.post('/demo', async (_req, res, next) => {
         error: { code: 'DEMO_UNAVAILABLE', message: 'The demo account is not set up yet' },
       });
     }
-    res.json({ data: { token: signToken(rows[0]), user: rows[0] } });
+    res.json({ data: { token: signToken(rows[0]), user: { ...rows[0], permissions: permissionsOf(rows[0].role) } } });
   } catch (err) {
     next(err);
   }

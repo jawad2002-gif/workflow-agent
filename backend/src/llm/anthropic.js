@@ -6,19 +6,19 @@ export function createAnthropicProvider() {
   return {
     name: `anthropic:${env.ANTHROPIC_MODEL}`,
 
-    async createMessage({ system, messages, tools }) {
+    async createMessage({ system, messages, tools, signal }) {
       if (!client) {
         const { default: Anthropic } = await import('@anthropic-ai/sdk');
-        client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+        client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 0 }) // retries are handled by withResilience;
       }
 
       const res = await client.messages.create({
         model: env.ANTHROPIC_MODEL,
         max_tokens: 2048,
         system,
-        tools,
+        ...(tools?.length ? { tools } : {}),
         messages,
-      });
+      }, signal ? { signal } : undefined);
 
       // Keep only the fields we need, so the stored conversation stays clean.
       const content = res.content

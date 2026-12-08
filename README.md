@@ -58,6 +58,29 @@ npm run dev
 `npm run dev` starts PostgreSQL, runs migrations, seeds data, then starts the API
 (http://localhost:4000) and the web app (http://localhost:5173).
 
+## Run everything with Docker
+
+One command starts the database, the API and the web app. Requirements: Docker Desktop only (no Node.js needed).
+
+```powershell
+# 1. Create your settings file with a random secret (PowerShell)
+$s = -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 48 | ForEach-Object {[char]$_})
+(Get-Content .env.example) -replace '^JWT_SECRET=.*', "JWT_SECRET=$s" | Set-Content .env -Encoding ascii
+
+# 2. Build and start (the first build takes a few minutes)
+docker compose up --build
+```
+
+Open **http://localhost:8080** and sign in with a demo user, for example `admin@example.com` / `Admin123!`.
+
+- If `npm run dev` is running, stop it first (the database container is shared).
+- To use a clean database: `docker compose down -v` (this deletes the data).
+- `SEED_DEMO=true` (the default) loads demo data and four demo users with well-known passwords. Set `SEED_DEMO=false` and create your own users for anything real.
+- Real Claude and real email: set `LLM_PROVIDER=anthropic` with `ANTHROPIC_API_KEY`, and `EMAIL_PROVIDER=resend` with `EMAIL_FROM` and `RESEND_API_KEY`, in the `.env` file. Never upload that file anywhere.
+- Logs: `docker compose logs -f api`. Stop: `docker compose down`.
+
+How it fits together: the **web** container (nginx) serves the built app and passes `/api` to the **api** container, which waits for the **db** container to be healthy, applies the migrations, and starts. The API port is not published to your computer, so the web container is the only way in.
+
 ### Use the real Claude API
 
 Edit `backend/.env`:

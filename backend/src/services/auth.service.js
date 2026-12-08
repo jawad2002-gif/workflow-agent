@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { pool } from '../db/pool.js';
+import { permissionsOf } from '../access/permissions.js';
 
 const SECRET =
   process.env.JWT_SECRET ||
@@ -37,12 +38,13 @@ export function verifyToken(token) {
 
 export async function login(email, password) {
   const { rows } = await pool.query(
-    'SELECT id, email, name, role, password_hash FROM users WHERE email = $1',
+    'SELECT id, email, name, role, password_hash, active FROM users WHERE email = $1',
     [email.toLowerCase()],
   );
   const user = rows[0];
   // Same answer for "no such user" and "wrong password".
   if (!user || !verifyPassword(password, user.password_hash)) return null;
-  const { password_hash, ...safe } = user;
-  return { token: signToken(safe), user: safe };
+  if (!user.active) return null;
+  const { password_hash, active, ...safe } = user;
+  return { token: signToken(safe), user: { ...safe, permissions: permissionsOf(safe.role) } };
 }

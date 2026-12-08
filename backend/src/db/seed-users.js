@@ -2,7 +2,8 @@ import { pool } from './pool.js';
 import { hashPassword } from '../services/auth.service.js';
 
 const USERS = [
-  { email: 'admin@example.com',    name: 'Ada Admin',     role: 'admin',    password: 'Admin123!' },
+  { email: 'admin@example.com',    name: 'Jawad Haidar',     role: 'admin',    password: 'Admin123!' },
+  { email: 'manager@example.com',  name: 'Mona Manager',  role: 'manager',  password: 'Manager123!' },
   { email: 'reviewer@example.com', name: 'Rami Reviewer', role: 'reviewer', password: 'Reviewer123!' },
   { email: 'viewer@example.com',   name: 'Vera Viewer',   role: 'viewer',   password: 'Viewer123!' },
 ];
